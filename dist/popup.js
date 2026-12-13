@@ -1,0 +1,107 @@
+import { appendEntry, ensurePermission, extractOrigin, extractSiteName, generatePassword, isDuplicate, loadDirectory, openManager, parseEntries, readNotes, } from './lib.js';
+function el(id) {
+    return document.getElementById(id);
+}
+const passwordEl = el('password');
+const copyBtn = el('copyBtn');
+const nameInput = el('name');
+const saveBtn = el('saveBtn');
+const statusEl = el('status');
+const settingsBtn = el('settingsBtn');
+const menu = el('menu');
+let site = '';
+let origin = '';
+const password = generatePassword();
+function setStatus(message, kind = '') {
+    statusEl.textContent = message;
+    statusEl.className = `status ${kind}`;
+}
+async function init() {
+    passwordEl.textContent = password;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    site = extractSiteName(tab?.url);
+    origin = extractOrigin(tab?.url);
+    nameInput.value = site;
+    if (!site) {
+        setStatus('Open a website first, then click the extension.', 'error');
+    }
+}
+copyBtn.addEventListener('click', async () => {
+    try {
+        await navigator.clipboard.writeText(password);
+        copyBtn.textContent = 'Copied';
+        copyBtn.classList.add('done');
+        setTimeout(() => {
+            copyBtn.textContent = 'Copy';
+            copyBtn.classList.remove('done');
+        }, 1500);
+    }
+    catch {
+        setStatus('Could not copy. Select the password and copy it by hand.', 'error');
+    }
+});
+nameInput.addEventListener('input', () => {
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save to notes';
+    setStatus('');
+});
+saveBtn.addEventListener('click', async () => {
+    if (!site) {
+        setStatus('No website found on this tab.', 'error');
+        return;
+    }
+    const username = nameInput.value.trim() || site;
+    try {
+        const dir = await loadDirectory();
+        if (!dir) {
+            openManager('folder');
+            window.close();
+            return;
+        }
+        if (!(await ensurePermission(dir))) {
+            setStatus('Folder access was not allowed. Click Save again and allow it.', 'error');
+            return;
+        }
+        const entries = parseEntries(await readNotes(dir));
+        if (isDuplicate(entries, site, username)) {
+            setStatus(`"${username}" is already saved for ${site}. Use another name.`, 'error');
+            return;
+        }
+        await appendEntry(dir, { site, url: origin, username, password });
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saved';
+        setStatus('Saved to passaver.txt', 'ok');
+    }
+    catch (error) {
+        if (error instanceof DOMException && error.name === 'NotFoundError') {
+            setStatus('The folder was not found. Choose it again from the menu.', 'error');
+        }
+        else {
+            setStatus('Could not save the note. Choose the folder again from the menu.', 'error');
+        }
+    }
+});
+/* ---------- Settings menu ---------- */
+function closeMenu() {
+    menu.hidden = true;
+    settingsBtn.setAttribute('aria-expanded', 'false');
+}
+settingsBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    menu.hidden = !menu.hidden;
+    settingsBtn.setAttribute('aria-expanded', String(!menu.hidden));
+});
+document.addEventListener('click', closeMenu);
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape')
+        closeMenu();
+});
+el('openNotes').addEventListener('click', () => {
+    openManager('notes');
+    window.close();
+});
+el('changeFolder').addEventListener('click', () => {
+    openManager('folder');
+    window.close();
+});
+void init();
