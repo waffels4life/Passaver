@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="Passaver" width="160" />
+</p>
+
 # Passaver
 
 **Open it. Copy the password. Save. Done.**
